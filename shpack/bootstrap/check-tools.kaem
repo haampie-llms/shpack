@@ -1,24 +1,25 @@
 #!/kaem --verbose --strict
 # SPDX-License-Identifier: MIT
 #
-# Self-hosting / reproducibility check, run by start.kaem as a child kaem (so
-# the cd's stay local) once the seed tools are on PATH: rebuild tcc_cc's own
-# sl64 with the running tcc_cc and require it to be byte-identical to the
-# committed seed vendor/mes-replacement/tcc_cc.<arch>.sl64. We pin that seed's
-# sha256 -- the live-bootstrap reproducibility idiom -- and verify it with the
-# stage0 sha256sum, so no bespoke file comparator has to be built here. Because
-# tcc_cc was itself assembled by stack_c from this same committed sl64, a
-# byte-exact reproduction also transitively exercises stack_c.
+# Self-hosting check, run by start.kaem as a child kaem (so the cd's stay local)
+# once the seed tools are on PATH. ${T}/tcc_cc.sl64 is tcc_cc.c translated by the
+# tcc_cc that M2-Planet compiled. The installed tcc_cc, which stack_c made from
+# that file, has to translate tcc_cc.c to the same bytes. Their sha256 is pinned
+# in vendor/mes-replacement/tcc_cc.<arch>.sl64.sha256: it does not depend on the
+# compiler that built tcc_cc, so building tcc_cc.c with clang gives it too.
 #
 # Compile from inside the source dir with bare file names (the arguments are
-# part of what gets reproduced), write into ${T}, and check there: the pin
+# part of what gets reproduced), and check in the output directory: the pin
 # lists a bare tcc_cc.sl64.
+cd ${T}
+sha256sum -c ${MESR}/tcc_cc.${ARCH}.sl64.sha256
+mkdir -p ${T}/check
 cd ${MESR}
 if match ${ARCH} amd64; then
-    tcc_cc -64 -o ${T}/tcc_cc.sl64 stdlib.c tcc_cc.c
+    tcc_cc -64 -o ${T}/check/tcc_cc.sl64 stdlib.c tcc_cc.c
 fi
 if match ${ARCH} aarch64; then
-    tcc_cc -a aarch64 -o ${T}/tcc_cc.sl64 stdlib.c tcc_cc.c
+    tcc_cc -a aarch64 -o ${T}/check/tcc_cc.sl64 stdlib.c tcc_cc.c
 fi
-cd ${T}
+cd ${T}/check
 sha256sum -c ${MESR}/tcc_cc.${ARCH}.sl64.sha256

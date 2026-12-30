@@ -88,16 +88,31 @@ ${S0}/cp ${S0}/M2-Mesoplanet ${SEED}/M2-Mesoplanet-1.13.0/bin/M2-Mesoplanet
 # so the copies land at 0600. Make them executable.
 ${S0}/chmod 755 ${SEED}/mescc-tools-1.7.0/bin/blood-elf ${SEED}/mescc-tools-1.7.0/bin/M1 ${SEED}/mescc-tools-1.7.0/bin/hex2 ${SEED}/mescc-tools-1.7.0/bin/kaem ${SEED}/mescc-tools-1.7.0/bin/catm ${SEED}/mescc-tools-1.7.0/bin/match ${SEED}/mescc-tools-1.7.0/bin/mkdir ${SEED}/mescc-tools-1.7.0/bin/cp ${SEED}/mescc-tools-1.7.0/bin/chmod ${SEED}/mescc-tools-1.7.0/bin/rm ${SEED}/mescc-tools-1.7.0/bin/sha256sum ${SEED}/mescc-tools-extra-1.4.0/bin/ungz ${SEED}/mescc-tools-extra-1.4.0/bin/unbz2 ${SEED}/mescc-tools-extra-1.4.0/bin/unxz ${SEED}/mescc-tools-extra-1.4.0/bin/untar ${SEED}/mescc-tools-extra-1.4.0/bin/replace ${SEED}/M2-Mesoplanet-1.13.0/bin/M2-Mesoplanet
 
-# MES-replacement: stack_c (stack-IR -> asm transpiler) from C source with
-# M2-Planet, then tcc_cc (the seed C compiler) assembled from its committed
-# sl64 seed. See vendor/README.md.
+# MES-replacement: stack_c (stack-IR -> asm transpiler) and tcc_cc (the seed C
+# compiler) from C source with M2-Planet. That tcc_cc then compiles itself, and
+# stack_c turns the result into the tcc_cc that is installed. See
+# vendor/README.md.
 M2=${SEEDDIR}/M2libc
 ${S0}/M2-Planet --architecture ${ARCH} -f ${M2}/sys/types.h -f ${M2}/stddef.h -f ${M2}/${ARCH}/linux/fcntl.c -f ${M2}/fcntl.c -f ${M2}/${ARCH}/linux/unistd.c -f ${M2}/${ARCH}/linux/sys/stat.c -f ${M2}/ctype.c -f ${M2}/stdlib.c -f ${M2}/stdarg.h -f ${M2}/stdio.h -f ${M2}/stdio.c -f ${M2}/string.c -f ${M2}/bootstrappable.c -f ${MESR}/stack_c_${ARCH}.c --debug -o ${T}/stack_c.M1
 ${S0}/blood-elf --64 --little-endian -f ${T}/stack_c.M1 -o ${T}/stack_c-footer.M1
 ${S0}/M1 --architecture ${ARCH} --little-endian -f ${M2}/${ARCH}/${ARCH}_defs.M1 -f ${M2}/${ARCH}/libc-full.M1 -f ${T}/stack_c.M1 -f ${T}/stack_c-footer.M1 -o ${T}/stack_c.hex2
 ${S0}/hex2 --architecture ${ARCH} --little-endian --base-address 0x00600000 -f ${M2}/${ARCH}/ELF-${ARCH}-debug.hex2 -f ${T}/stack_c.hex2 -o ${SEED}/stack_c/bin/stack_c
 
-${SEED}/stack_c/bin/stack_c -i ${MESR}/stack_c_intro_${ARCH}.M1 ${MESR}/tcc_cc.${ARCH}.sl64 -o ${T}/tcc_cc.M1
+${S0}/M2-Planet --architecture ${ARCH} -f ${M2}/sys/types.h -f ${M2}/stddef.h -f ${M2}/${ARCH}/linux/fcntl.c -f ${M2}/fcntl.c -f ${M2}/${ARCH}/linux/unistd.c -f ${M2}/${ARCH}/linux/sys/stat.c -f ${M2}/ctype.c -f ${M2}/stdlib.c -f ${M2}/stdarg.h -f ${M2}/stdio.h -f ${M2}/stdio.c -f ${M2}/string.c -f ${M2}/bootstrappable.c -f ${MESR}/tcc_cc.c --debug -o ${T}/tcc_cc-m2.M1
+${S0}/blood-elf --64 --little-endian -f ${T}/tcc_cc-m2.M1 -o ${T}/tcc_cc-m2-footer.M1
+${S0}/M1 --architecture ${ARCH} --little-endian -f ${M2}/${ARCH}/${ARCH}_defs.M1 -f ${M2}/${ARCH}/libc-full.M1 -f ${T}/tcc_cc-m2.M1 -f ${T}/tcc_cc-m2-footer.M1 -o ${T}/tcc_cc-m2.hex2
+${S0}/hex2 --architecture ${ARCH} --little-endian --base-address 0x00600000 -f ${M2}/${ARCH}/ELF-${ARCH}-debug.hex2 -f ${T}/tcc_cc-m2.hex2 -o ${T}/tcc_cc-m2
+# Bare file names: they end up in the output.
+cd ${MESR}
+if ${S0}/match ${ARCH} amd64; then
+    ${T}/tcc_cc-m2 -64 -o ${T}/tcc_cc.sl64 stdlib.c tcc_cc.c
+fi
+if ${S0}/match ${ARCH} aarch64; then
+    ${T}/tcc_cc-m2 -a aarch64 -o ${T}/tcc_cc.sl64 stdlib.c tcc_cc.c
+fi
+cd ${ROOT}
+
+${SEED}/stack_c/bin/stack_c -i ${MESR}/stack_c_intro_${ARCH}.M1 ${T}/tcc_cc.sl64 -o ${T}/tcc_cc.M1
 ${S0}/blood-elf --64 --little-endian -f ${T}/tcc_cc.M1 -o ${T}/tcc_cc-footer.M1
 ${S0}/M1 --architecture ${ARCH} --little-endian -f ${T}/tcc_cc.M1 -f ${T}/tcc_cc-footer.M1 -o ${T}/tcc_cc.hex2
 ${S0}/hex2 --architecture ${ARCH} --little-endian --base-address 0x00600000 -f ${M2}/${ARCH}/ELF-${ARCH}-debug.hex2 -f ${T}/tcc_cc.hex2 -o ${SEED}/tcc_cc/bin/tcc_cc
@@ -106,8 +121,8 @@ ${S0}/hex2 --architecture ${ARCH} --little-endian --base-address 0x00600000 -f $
 # grows one store prefix per package below (the composition rule shpack keeps).
 PATH=${SEED}/mescc-tools-1.7.0/bin:${SEED}/mescc-tools-extra-1.4.0/bin:${SEED}/M2-Mesoplanet-1.13.0/bin:${SEED}/tcc_cc/bin:${SEED}/stack_c/bin
 
-# Verify self-hosting: tcc_cc rebuilds its own committed sl64 byte-for-byte
-# (sha256-pinned). This also covers stack_c, which assembled tcc_cc.
+# Verify self-hosting: tcc_cc compiles itself to the same sl64 as the tcc_cc
+# built by M2-Planet did (sha256-pinned).
 kaem --verbose --strict --file ${BOOT}/check-tools.kaem
 
 # --- 3. the package chain -------------------------------------------------------

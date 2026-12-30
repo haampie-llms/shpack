@@ -48,9 +48,7 @@ bool opt_trace_parser = FALSE;
 
 // The base character iterator:
 
-typedef struct char_iterator_s char_iterator_t;
-typedef struct char_iterator_s* char_iterator_p;
-typedef void (*char_next_p)(char_iterator_p);
+typedef void (*char_next_p)(struct char_iterator_s*);
 struct char_iterator_s
 {
 	char ch;
@@ -59,6 +57,8 @@ struct char_iterator_s
 	char* filename;
 	char_next_p next;
 };
+typedef struct char_iterator_s char_iterator_t;
+typedef struct char_iterator_s* char_iterator_p;
 
 // The file iterator
 
@@ -95,8 +95,9 @@ void file_iterator_next(char_iterator_p char_it)
 		it->base.ch = 0;
 		return;
 	}		
-	it->base.ch = fgetc(it->_f);
-	if (feof(it->_f))
+	int ch = fgetc(it->_f);
+	it->base.ch = ch;
+	if (ch < 0)
 	{
 		it->base.ch = '\0';
 		fclose(it->_f);
@@ -121,7 +122,7 @@ file_iterator_p new_file_iterator(const char* fn)
 	it->base.line = 0;
 	it->base.column = 0;
 	it->base.next = file_iterator_next;
-	file_iterator_next(&it->base);
+	file_iterator_next((char_iterator_p)it);
 	return it;
 }
 
@@ -178,7 +179,7 @@ line_splice_iterator_p new_line_splice_iterator(char_iterator_p source_it)
 	it->base.filename = source_it->filename;
 	it->base.next = line_splice_iterator_next;
 	it->_a = source_it->ch;
-	line_splice_iterator_next(&it->base);
+	line_splice_iterator_next((char_iterator_p)it);
 	return it;
 }
 
@@ -345,7 +346,7 @@ comment_strip_iterator_p new_comment_strip_iterator(char_iterator_p source_it)
 	it->base.next = comment_strip_iterator_next;
 	it->_a = source_it->ch;
 	it->_state = 0;	
-	comment_strip_iterator_next(&it->base);
+	comment_strip_iterator_next((char_iterator_p)it);
 	return it;
 }
 
@@ -429,22 +430,22 @@ include_iterator_p new_include_iterator(char_iterator_p include_it)
 #define TK_DASHES    509
 
 #define TK_ASS		600
-#define TK_MUL_ASS  (600 + '*')
-#define TK_DIV_ASS	(600 + '/')
-#define TK_MOD_ASS	(600 + '%')
-#define TK_ADD_ASS	(600 + '+')
-#define TK_SUB_ASS	(600 + '-')
-#define TK_SHL_ASS	(600 + '<')
-#define TK_SHR_ASS	(600 + '>')
-#define TK_XOR_ASS  (600 + '^')
-#define TK_BAND_ASS (600 + '&')
-#define TK_BOR_ASS  (600 + '|')
+#define TK_MUL_ASS  642  // 600 + '*'
+#define TK_DIV_ASS	647  // 600 + '/'
+#define TK_MOD_ASS	637  // 600 + '%'
+#define TK_ADD_ASS	643  // 600 + '+'
+#define TK_SUB_ASS	645  // 600 + '-'
+#define TK_SHL_ASS	660  // 600 + '<'
+#define TK_SHR_ASS	662  // 600 + '>'
+#define TK_XOR_ASS  694  // 600 + '^'
+#define TK_BAND_ASS 638  // 600 + '&'
+#define TK_BOR_ASS  724  // 600 + '|'
 
 #define TK_DD_OPER	800
-#define TK_SHL		(800 + '<')
-#define TK_SHR		(800 + '>')
-#define TK_AND		(800 + '&')
-#define TK_OR		(800 + '|')
+#define TK_SHL		860  // 800 + '<'
+#define TK_SHR		862  // 800 + '>'
+#define TK_AND		838  // 800 + '&'
+#define TK_OR		924  // 800 + '|'
 
 #define TK_KEYWORD		1000
 #define TK_BREAK        1000
@@ -490,9 +491,7 @@ include_iterator_p new_include_iterator(char_iterator_p include_it)
 
 // The base token iterator
 
-typedef struct token_iterator_s token_iterator_t;
-typedef struct token_iterator_s* token_iterator_p;
-typedef token_iterator_p (*token_next_p)(token_iterator_p, bool);
+typedef struct token_iterator_s* (*token_next_p)(struct token_iterator_s*, bool);
 struct token_iterator_s
 {
 	int kind;
@@ -503,6 +502,8 @@ struct token_iterator_s
 	int column;
 	token_next_p next;
 };
+typedef struct token_iterator_s token_iterator_t;
+typedef struct token_iterator_s* token_iterator_p;
 
 // The tokenizer iterator
 
@@ -607,7 +608,7 @@ char tokenizer_parse_char_literal(tokenizer_p tokenizer)
 		else if ('a' <= ch && ch <= 'f')
 			v = 16 * (ch - 'a' + 10);
 		else
-			printf("%s:%d.%d Warning: Invalid character '%c' after \\x\n", it->filename, (int)it->line, (int)it->column, ch);
+			printf("%s:%d.%d Warning: Invalid character '%c' after \\x\n", it->filename, (int)(it->line), (int)(it->column), ch);
 		it_next(it);
 		ch = it->ch;
 		if ('0' <= ch && ch <= '9')
@@ -617,14 +618,14 @@ char tokenizer_parse_char_literal(tokenizer_p tokenizer)
 		else if ('a' <= ch && ch <= 'f')
 			v += ch - 'a' + 10;
 		else
-			printf("%s:%d.%d Warning: Invalid character '%c' after \\x\n", it->filename, (int)it->line, (int)it->column, ch);
+			printf("%s:%d.%d Warning: Invalid character '%c' after \\x\n", it->filename, (int)(it->line), (int)(it->column), ch);
 		ch = v;
 		it_next(it);
 	}
 	else if (ch == '\'' || ch == '"' || ch == '\\')
-		;
+		{}
 	else
-		printf("%s:%d.%d Warning: Unknown escape sequence \\%c\n", it->filename, (int)it->line, (int)it->column, ch);
+		printf("%s:%d.%d Warning: Unknown escape sequence \\%c\n", it->filename, (int)(it->line), (int)(it->column), ch);
 	return ch;
 }
 
@@ -1063,17 +1064,19 @@ tokens_p new_token_from_it(token_iterator_p it)
 
 // The enironment for defined symbols and macros
 
+typedef char* string_p; // M2-Planet miscompiles a struct member of type char*[10]
+
 struct env_s {
 	char* name;
 	int nr_args;
-	char* args[10];
+	string_p args[10];
 	tokens_p tokens;
 	struct env_s* next;
 };
 typedef struct env_s env_t;
 typedef struct env_s *env_p;
 
-env_p environment = NULL;
+env_p environment;
 
 env_p get_env(char* name, bool create)
 {
@@ -1133,8 +1136,7 @@ void del_env(char* name)
 // directives, such as '#if', and also the directives
 // `#define`, `#undef`, `#include`, and `#error`.
 
-typedef struct conditional_iterator_s* conditional_iterator_p;
-typedef int (*parse_expr_function_p)(conditional_iterator_p it);
+typedef int (*parse_expr_function_p)(struct conditional_iterator_s* it);
 
 struct conditional_iterator_s
 {
@@ -1144,9 +1146,10 @@ struct conditional_iterator_s
 	parse_expr_function_p _parse_or_expr;
 	
 	bool _skip_level;
-	bool _if_done[40];
+	int _if_done[40];
 	int _if_level;
 };
+typedef struct conditional_iterator_s *conditional_iterator_p;
 
 /*
 	conditional_primary
@@ -1156,6 +1159,17 @@ struct conditional_iterator_s
 		| ident
 		.
 */
+
+// Note: M2-Planet always evaluates both sides of && and ||, so a pointer has
+// to be checked with a separate if statement before it is used.
+bool env_is_single(env_p env, int kind)
+{
+	if (env == NULL)
+		return FALSE;
+	if (env->tokens == NULL)
+		return FALSE;
+	return env->tokens->kind == kind;
+}
 
 int conditional_iterator_parse_primary(conditional_iterator_p it)
 {
@@ -1206,9 +1220,9 @@ int conditional_iterator_parse_primary(conditional_iterator_p it)
 	{
 		// The code assumes that expansion always leads to a single numeric value
 		env_p env = get_env(it->_token_it->token, FALSE);
-		while (env != NULL && env->tokens != NULL && env->tokens->kind == 'i')
+		while (env_is_single(env, 'i'))
 			env = get_env(env->tokens->token, FALSE);
-		if (env != NULL && env->tokens != NULL && env->tokens->kind == '0')
+		if (env_is_single(env, '0'))
 		{
 			result = string_int_value(env->tokens->token);
 		}
@@ -1273,7 +1287,7 @@ int conditional_iterator_parse_and_expr(conditional_iterator_p it)
 	{
 		token_it_next(it->_token_it, FALSE);
 		int value2 = conditional_iterator_parse_compare_expr(it);
-		value = value && value2;
+		value = (value != 0) && (value2 != 0);
 	}
 	return value;
 }
@@ -1290,7 +1304,7 @@ int conditional_iterator_parse_or_expr(conditional_iterator_p it)
 	{
 		token_it_next(it->_token_it, FALSE);
 		int value2 = conditional_iterator_parse_and_expr(it);
-		value = value || value2;
+		value = (value != 0) || (value2 != 0);
 	}
 	return value;
 }
@@ -1475,9 +1489,9 @@ token_iterator_p conditional_iterator_next(token_iterator_p token_it, bool dummy
 				input_it = new_file_iterator(include_path);
 				if (input_it->base.ch != 0)
 				{
-					splice_it = new_line_splice_iterator(&input_it->base);
-					comment_it = new_comment_strip_iterator(&splice_it->base);
-					include_iterator_add(it->_source_it, &comment_it->base);
+					splice_it = new_line_splice_iterator((char_iterator_p)input_it);
+					comment_it = new_comment_strip_iterator((char_iterator_p)splice_it);
+					include_iterator_add(it->_source_it, (char_iterator_p)comment_it);
 					token_it_next(it->_token_it, TRUE);
 				}
 				else
@@ -1540,7 +1554,6 @@ conditional_iterator_p new_conditional_iterator(include_iterator_p source_it, to
 
 #define APPENDED_TOKEN_LEN 50
 
-typedef struct expand_macro_iterator_s* expand_macro_iterator_p;
 struct expand_macro_iterator_s
 {
 	token_iterator_t base;
@@ -1552,25 +1565,35 @@ struct expand_macro_iterator_s
 	env_p _macro;
 	tokens_p args[10];
 };
+typedef struct expand_macro_iterator_s *expand_macro_iterator_p;
+
+char *token_or_unknown(char *token)
+{
+	if (token == 0)
+		return "?";
+	return token;
+}
 
 token_iterator_p expand_macro_iterator_next(token_iterator_p token_it, bool dummy)
 {
 	expand_macro_iterator_p it = (expand_macro_iterator_p)token_it;
 	if (it->param_tokens != 0)
 	{
-		token_it->kind = it->stringify ? '"' : it->param_tokens->kind;
+		token_it->kind = it->param_tokens->kind;
+		if (it->stringify)
+			token_it->kind = '"';
 		token_it->token = it->param_tokens->token;
 		token_it->length = it->param_tokens->length;
 		token_it->filename = it->param_tokens->filename;
 		token_it->line = it->param_tokens->line;
 		token_it->column = it->param_tokens->column;
 		if (opt_trace_parser)
-			printf("token from arg %d %s\n", token_it->kind, token_it->token == 0 ? "?" : token_it->token);
+			printf("token from arg %d %s\n", token_it->kind, token_or_unknown(token_it->token));
 		it->param_tokens = it->param_tokens->next;
 		return token_it;
 	}
 	
-	for (;;)
+	while (TRUE)
 	{
 		tokens_p token = it->tokens;
 		if (token == 0)
@@ -1581,18 +1604,21 @@ token_iterator_p expand_macro_iterator_next(token_iterator_p token_it, bool dumm
 		}
 		
 		if (opt_trace_parser)
-			printf("token from macro %d %s\n", token->kind, token->token == 0 ? "?" : token->token);
+			printf("token from macro %d %s\n", token->kind, token_or_unknown(token->token));
 		it->tokens = token->next;
 		it->stringify = FALSE;
 		
-		if (token->next != NULL && token->next->kind == TK_D_HASH)
+		bool before_d_hash = FALSE;
+		if (token->next != NULL)
+			before_d_hash = token->next->kind == TK_D_HASH;
+		if (before_d_hash)
 		{
 			token_it->kind = 'i';
 			token_it->filename = token->filename;
 			token_it->line = token->line;
 			token_it->column = token->column;
 			int p = 0;
-			for (;;)
+			while (TRUE)
 			{
 				const char *s = token->token;
 				if (token->kind == 'i')
@@ -1622,9 +1648,14 @@ token_iterator_p expand_macro_iterator_next(token_iterator_p token_it, bool dumm
 				}
 				for (; *s != '\0'; s++)
 					if (p < APPENDED_TOKEN_LEN - 1)
-						it->appended_token[p++] = *s;
+						{
+							it->appended_token[p] = *s;
+							p++;
+						}
 				token = token->next;
-				if (token == NULL || token->kind != TK_D_HASH)
+				if (token == NULL)
+					break;
+				if (token->kind != TK_D_HASH)
 					break;
 				token = token->next;
 			}
@@ -1659,7 +1690,9 @@ token_iterator_p expand_macro_iterator_next(token_iterator_p token_it, bool dumm
 					tokens_p tokens = it->args[i];
 					if (tokens == 0)
 						continue;
-					token_it->kind = it->stringify ? '"' : tokens->kind;
+					token_it->kind = tokens->kind;
+					if (it->stringify)
+						token_it->kind = '"';
 					token_it->token = tokens->token;
 					token_it->length = tokens->length;
 					token_it->filename = tokens->filename;
@@ -1670,7 +1703,9 @@ token_iterator_p expand_macro_iterator_next(token_iterator_p token_it, bool dumm
 					return token_it;
 				}
 			}
-			token_it->kind = it->stringify ? '"' : token->kind;
+			token_it->kind = token->kind;
+			if (it->stringify)
+				token_it->kind = '"';
 			token_it->token = token->token;
 			token_it->length = token->length;
 			token_it->filename = token->filename;
@@ -1692,7 +1727,7 @@ token_iterator_p new_exapnd_macro_iterator(env_p macro, tokens_p *args, token_it
 	it->_macro = macro;
 	for (int arg_nr = 0; arg_nr < macro->nr_args; arg_nr++)
 		it->args[arg_nr] = args[arg_nr];
-	return expand_macro_iterator_next(&it->base, FALSE);
+	return expand_macro_iterator_next((token_iterator_p)it, FALSE);
 }
 
 // The expand iterator
@@ -1700,12 +1735,12 @@ token_iterator_p new_exapnd_macro_iterator(env_p macro, tokens_p *args, token_it
 // This iterator takes care of expanding all defined symbols and macros.
 // For the expansion of these the expand macro iterator is used.
 
-typedef struct expand_iterator_s* expand_iterator_p;
 struct expand_iterator_s
 {
 	token_iterator_t base;
 	token_iterator_p _source_it;
 };
+typedef struct expand_iterator_s *expand_iterator_p;
 
 token_iterator_p expand_iterator_next(token_iterator_p token_it, bool dummy)
 {
@@ -1714,7 +1749,8 @@ token_iterator_p expand_iterator_next(token_iterator_p token_it, bool dummy)
 
 	source_it = source_it->next(source_it, dummy);
 	
-	for (bool go = TRUE; go;)
+	bool go = TRUE;
+	while (go)
 	{
 		go = FALSE;
 		if (source_it->kind == 'i')
@@ -1725,7 +1761,7 @@ token_iterator_p expand_iterator_next(token_iterator_p token_it, bool dummy)
 				go = TRUE;
 				if (opt_trace_parser)
 					printf("Expand token %s %d: ", source_it->token, macro->nr_args);
-				tokens_p args[10];
+				tokens_p *args = (tokens_p*)malloc(10 * sizeof(tokens_p));
 				int nr_args = 0;
 				if (macro->nr_args > 0)
 				{
@@ -1739,24 +1775,37 @@ token_iterator_p expand_iterator_next(token_iterator_p token_it, bool dummy)
 					{
 						source_it = source_it->next(source_it, dummy);
 						args[nr_args] = NULL;
-						tokens_p *ref_tokens = &args[nr_args];
-						nr_args++;
-						char stack[20];
+						tokens_p last_token = NULL;
+						char *stack = malloc(20);
 						int stack_depth = 0;
 						while (stack_depth > 0 || (source_it->kind != 0 && source_it->kind != ',' && source_it->kind != ')'))
 						{
-							*ref_tokens = new_token_from_it(source_it);
-							ref_tokens = &(*ref_tokens)->next;
+							tokens_p arg_token = new_token_from_it(source_it);
+							if (last_token == NULL)
+								args[nr_args] = arg_token;
+							else
+								last_token->next = arg_token;
+							last_token = arg_token;
 							if (source_it->kind == '(')
-								stack[stack_depth++] = ')';
+								{
+									stack[stack_depth] = ')';
+									stack_depth++;
+								}
 							else if (source_it->kind == '{')
-								stack[stack_depth++] = '}';
+								{
+									stack[stack_depth] = '}';
+									stack_depth++;
+								}
 							else if (source_it->kind == '[')
-								stack[stack_depth++] = ']';
+								{
+									stack[stack_depth] = ']';
+									stack_depth++;
+								}
 							else if (stack_depth > 0 && source_it->kind == stack[stack_depth - 1])
 								stack_depth--;
 							source_it = source_it->next(source_it, dummy);
 						}
+						nr_args++;
 					}
 					while (source_it->kind == ',');
 				}
@@ -1792,7 +1841,7 @@ expand_iterator_p new_expand_iterator(token_iterator_p source_it)
 	return it;
 }
 
-token_iterator_p token_it = NULL;
+token_iterator_p token_it;
 
 // Output the C-preprocessor output.
 
@@ -1892,27 +1941,23 @@ void output_preprocessor(const char *filename)
 #define TARGET_64BITS 8
 int long_long_size = TARGET_32BITS;
 
-#define BT_UNSIGNED_INT (1)
-#define BT_SIGNED_INT (1 | 2)
-#define BT_TYPE(X)  ((X) << 2)
-#define BT_GET_TYPE(X) ((X) >> 2)
-
+// Bit 0: integer, bit 1: signed, other bits: type
 typedef enum
 {
 	BT_VOID = 0,
-	BT_S8  = BT_SIGNED_INT   | BT_TYPE(1),
-	BT_U8  = BT_UNSIGNED_INT | BT_TYPE(1),
-	BT_S16 = BT_SIGNED_INT   | BT_TYPE(2),
-	BT_U16 = BT_UNSIGNED_INT | BT_TYPE(2),
-	BT_S32 = BT_SIGNED_INT   | BT_TYPE(3),
-	BT_U32 = BT_UNSIGNED_INT | BT_TYPE(3),
-	BT_S64 = BT_SIGNED_INT   | BT_TYPE(4),
-	BT_U64 = BT_UNSIGNED_INT | BT_TYPE(4),
-	BT_F   = BT_SIGNED_INT   | BT_TYPE(5),  // Treat float and double as integer
-	BT_DF  = BT_SIGNED_INT   | BT_TYPE(6),
-	BT_JMP_BUF =               BT_TYPE(7),
-	BT_FILE    =               BT_TYPE(8),
-	BT_TIME_T  =               BT_TYPE(9),
+	BT_S8  = 7,
+	BT_U8  = 5,
+	BT_S16 = 11,
+	BT_U16 = 9,
+	BT_S32 = 15,
+	BT_U32 = 13,
+	BT_S64 = 19,
+	BT_U64 = 17,
+	BT_F   = 23,  // Treat float and double as integer
+	BT_DF  = 27,
+	BT_JMP_BUF = 28,
+	BT_FILE    = 32,
+	BT_TIME_T  = 36,
 } base_type_e;
 
 typedef enum
@@ -1926,21 +1971,54 @@ typedef enum
 	TYPE_KIND_ENUM,
 } type_kind_e;
 
-typedef struct decl_s *decl_p;
-
-typedef struct type_s *type_p;
 struct type_s
 {
 	type_kind_e kind;
 	base_type_e base_type;
 	int size;
 	int nr_members;  // TYPE_KIND_STRUCT or TYPE_KIND_UNION
-	type_p *members;
+	struct type_s* *members;
 	int nr_decls;    // TYPE_KIND_FUNCTION
-	decl_p *decls;
+	struct decl_s* *decls;
 	int nr_elems;    // TYPE_KIND_ARRAY
-	decl_p typedef_decl;
+	struct decl_s* typedef_decl;
 };
+typedef struct type_s *type_p;
+
+typedef enum {
+	DK_IDENT,
+	DK_STRUCT,
+	DK_UNION,
+	DK_ENUM,
+} decl_kind_e;
+
+typedef enum {
+	ST_NONE,
+	ST_STATIC,
+	ST_TYPEDEF,
+	ST_CONST,
+} storage_type_e;
+
+struct decl_s
+{
+	decl_kind_e kind;
+	char *name;
+	type_p type;
+	storage_type_e storage_type;
+	struct expr_s *value;
+	int pos;
+	int su_nr;
+	struct decl_s *prev;
+};
+typedef struct decl_s *decl_p;
+
+// M2-Planet knows the type of a variable, but not of an element of an array in a
+// struct, nor of the result of a function call. Hence the variables here and below.
+int member_size(type_p type)
+{
+	type_p member = type->members[0];
+	return member->size;
+}
 
 type_p new_type(type_kind_e kind, int size, int nr_members)
 {
@@ -1973,17 +2051,23 @@ type_p new_ptr_type(type_p base_type)
 
 bool type_is_integer(type_p type)
 {
-	return type != NULL && type->kind == TYPE_KIND_BASE && ((int)type->base_type & 1) == 1;
+	if (type == NULL)
+		return FALSE;
+	return type->kind == TYPE_KIND_BASE && ((int)(type->base_type) & 1) == 1;
 }
 
 bool type_is_signed_integer(type_p type)
 {
-	return type != NULL && type->kind == TYPE_KIND_BASE && ((int)type->base_type & 3) == 3;
+	if (type == NULL)
+		return FALSE;
+	return type->kind == TYPE_KIND_BASE && ((int)(type->base_type) & 3) == 3;
 }
 
 bool type_is_pointer(type_p type)
 {
-	return type != NULL && (type->kind == TYPE_KIND_POINTER || type->kind == TYPE_KIND_ARRAY);
+	if (type == NULL)
+		return FALSE;
+	return type->kind == TYPE_KIND_POINTER || type->kind == TYPE_KIND_ARRAY;
 }
 
 void type_set_decls(type_p type, int nr_decls, decl_p* decls)
@@ -1997,27 +2081,27 @@ void type_set_decls(type_p type, int nr_decls, decl_p* decls)
 		type->decls[i] = decls[i];
 }
 
-type_p base_type_void = NULL;
-type_p base_type_S8 = NULL;
-type_p base_type_U8 = NULL;
-type_p base_type_S16 = NULL;
-type_p base_type_U16 = NULL;
-type_p base_type_S32 = NULL;
-type_p base_type_U32 = NULL;
-type_p base_type_S64 = NULL;
-type_p base_type_U64 = NULL;
-type_p base_type_float = NULL;
-type_p base_type_double = NULL;
-type_p base_type_jmp_buf = NULL;
-type_p base_type_file = NULL;
-type_p base_type_time_t = NULL;
-type_p base_type_bool = NULL;
-type_p type_char_ptr = NULL;
+type_p base_type_void;
+type_p base_type_S8;
+type_p base_type_U8;
+type_p base_type_S16;
+type_p base_type_U16;
+type_p base_type_S32;
+type_p base_type_U32;
+type_p base_type_S64;
+type_p base_type_U64;
+type_p base_type_float;
+type_p base_type_double;
+type_p base_type_jmp_buf;
+type_p base_type_file;
+type_p base_type_time_t;
+type_p base_type_bool;
+type_p type_char_ptr;
 
 type_p new_base_type(base_type_e base)
 {
 	int size = long_long_size;
-	switch (BT_GET_TYPE(base))
+	switch (base >> 2)
 	{
 		case  1: size = 1; break;
 		case  2: size = 2; break;
@@ -2079,7 +2163,6 @@ type_p base_signed_type(type_p int_type)
 #define OPER_STAR        2006
 #define OPER_ADDR        2007
 
-typedef struct expr_s *expr_p;
 struct expr_s
 {
 	int kind;
@@ -2092,8 +2175,15 @@ struct expr_s
 	int column;
 #endif
 	int nr_children;
-	expr_p children[0];
+	struct expr_s **children;
 };
+typedef struct expr_s *expr_p;
+
+type_p type_of_child(expr_p expr, int i)
+{
+	expr_p child = expr->children[i];
+	return child->type;
+}
 
 char token_it_pos_buffer[101];
 
@@ -2142,7 +2232,8 @@ const char *expr_pos(expr_p expr) {
 
 expr_p new_expr(int kind, int nr_children)
 {
-	expr_p expr = (expr_p)malloc(sizeof(struct expr_s) + nr_children * sizeof(expr_p));
+	expr_p expr = (expr_p)malloc(sizeof(struct expr_s));
+	expr->children = (expr_p*)malloc(nr_children * sizeof(expr_p));
 	expr->kind = kind;
 	expr->int_val = 0;
 	expr->str_val = NULL;
@@ -2168,12 +2259,16 @@ expr_p new_expr_int_value(int value)
 
 bool expr_is_pointer_size_gt_1(expr_p expr)
 {
-	return type_is_pointer(expr->type) && expr->type->members[0]->size > 1;
+	if (!type_is_pointer(expr->type))
+		return FALSE;
+	return member_size(expr->type) > 1;
 }
 
 int expr_inc_dec_value(expr_p expr)
 {
-	return type_is_pointer(expr->type) ? expr->type->members[0]->size : 1;
+	if (type_is_pointer(expr->type))
+		return member_size(expr->type);
+	return 1;
 }
 
 void expr_print(FILE *f, expr_p expr)
@@ -2198,36 +2293,10 @@ void expr_print(FILE *f, expr_p expr)
 
 // Declarations
 
-typedef enum {
-	DK_IDENT,
-	DK_STRUCT,
-	DK_UNION,
-	DK_ENUM,
-} decl_kind_e;
-
-typedef enum {
-	ST_NONE,
-	ST_STATIC,
-	ST_TYPEDEF,
-	ST_CONST,
-} storage_type_e;
-
-struct decl_s
-{
-	decl_kind_e kind;
-	char *name;
-	type_p type;
-	storage_type_e storage_type;
-	expr_p value;
-	int pos;
-	int su_nr;
-	decl_p prev;
-};
-
 bool trace_decls = FALSE;
 
-decl_p cur_ident_decls = NULL;
-decl_p cur_decls = NULL;
+decl_p cur_ident_decls;
+decl_p cur_decls;
 
 decl_p add_decl(decl_kind_e kind, const char *name, type_p type)
 {
@@ -2261,12 +2330,19 @@ decl_p add_decl(decl_kind_e kind, const char *name, type_p type)
 
 void remove_decl(decl_p decl)
 {
-	for (decl_p *ref_decl = &cur_decls; *ref_decl != 0; ref_decl = &(*ref_decl)->prev)
-		if (*ref_decl == decl)
+	decl_p prev = NULL;
+	for (decl_p cur = cur_decls; cur != NULL; cur = cur->prev)
+	{
+		if (cur == decl)
 		{
-			*ref_decl = (*ref_decl)->prev;
-			break;
+			if (prev == NULL)
+				cur_decls = decl->prev;
+			else
+				prev->prev = decl->prev;
+			return;
 		}
+		prev = cur;
+	}
 }
 
 void add_decl_clone(decl_p decl)
@@ -2277,7 +2353,10 @@ void add_decl_clone(decl_p decl)
 
 decl_p find_decl(decl_kind_e kind, char *name)
 {
-	for (decl_p decls = kind == DK_IDENT ? cur_ident_decls : cur_decls; decls != NULL; decls = decls->prev)
+	decl_p decls = cur_decls;
+	if (kind == DK_IDENT)
+		decls = cur_ident_decls;
+	for (; decls != NULL; decls = decls->prev)
 		if (strcmp(decls->name, name) == 0)
 			return decls;
 	return NULL;
@@ -2293,14 +2372,14 @@ decl_p find_or_add_decl(decl_kind_e kind, char *name)
 
 // Labels
 
-typedef struct label_s *label_p;
 struct label_s
 {
 	char *name;
-	label_p next;
+	struct label_s* next;
 };
+typedef struct label_s *label_p;
 
-label_p cur_labels = NULL;
+label_p cur_labels;
 
 label_p find_label(const char *name)
 {
@@ -2333,14 +2412,14 @@ int expr_eval(expr_p expr)
 		case '-': return expr_eval(expr->children[0]) - expr_eval(expr->children[1]);
 		case '/': return expr_eval(expr->children[0]) / expr_eval(expr->children[1]);
 		case '|': return expr_eval(expr->children[0]) | expr_eval(expr->children[1]);
-		case OPER_MIN: return -expr_eval(expr->children[0]);
+		case OPER_MIN: return 0 - expr_eval(expr->children[0]);
 		case TK_SHL: return expr_eval(expr->children[0]) << expr_eval(expr->children[1]);
 		case 'i':
 		{
 			decl_p expr_decl = find_decl(DK_IDENT, expr->str_val);
-			if (   expr_decl->storage_type == ST_CONST
-				&& type_is_integer(expr_decl->value->type))
-				return expr_decl->value->int_val;
+			if (expr_decl->storage_type == ST_CONST)
+				if (type_is_integer(expr_decl->value->type))
+					return expr_decl->value->int_val;
 			printf("Error: storage type of %s = %d\n", expr->str_val, expr_decl->storage_type);
 			break;
 		}
@@ -2354,8 +2433,9 @@ int expr_eval(expr_p expr)
 
 type_p expr_type_member(expr_p expr, int nr)
 {
-	if (expr->type != NULL && nr < expr->type->nr_members)
-		return expr->type->members[nr];
+	if (expr->type != NULL)
+		if (nr < expr->type->nr_members)
+			return expr->type->members[nr];
 	if (expr->kind == 'i')
 		printf("%s: Error identifier '%s': ", expr_pos(expr), expr->str_val);
 	else
@@ -2370,8 +2450,12 @@ type_p expr_type_member(expr_p expr, int nr)
 decl_p type_decl(type_p type, const char *name)
 {
 	for (int i = 0; i < type->nr_decls; i++)
-		if (type->decls[i] != NULL && strcmp(type->decls[i]->name, name) == 0)
-			return type->decls[i];
+	{
+		decl_p decl = type->decls[i];
+		if (decl != NULL)
+			if (strcmp(decl->name, name) == 0)
+				return decl;
+	}
 	fprintf(stderr, "%s: Error Type %p has no field %s\n", token_it_pos(), type, name);
 	return NULL;
 }
@@ -2407,7 +2491,7 @@ void gen_stat_expr(expr_p expr);
 void gen_expr(expr_p expr, bool as_value);
 void gen_indent(void);
 
-FILE *fcode = NULL;
+FILE *fcode;
 
 // Parse functions
 
@@ -2427,8 +2511,8 @@ bool accept_term(int kind)
 	return FALSE;
 }
 
-#define FAIL_FALSE { if (opt_trace_parser) fprintf(stderr, "Fail in %s at %d\n", __func__, __LINE__); return FALSE; }
-#define FAIL_NULL  { if (opt_trace_parser) fprintf(stderr, "Fail in %s at %d\n", __func__, __LINE__); return NULL; }
+#define FAIL_FALSE { if (opt_trace_parser) fprintf(stderr, "Fail at line %d\n", __LINE__); return FALSE; }
+#define FAIL_NULL  { if (opt_trace_parser) fprintf(stderr, "Fail at line %d\n", __LINE__); return NULL; }
 
 expr_p parse_expr(void);
 type_p parse_type_specifier(storage_type_e *ref_storage_type);
@@ -2453,7 +2537,10 @@ expr_p parse_primary_expr(void)
 	if (token_it->kind == 'i')
 	{
 		decl_p decl = find_decl(DK_IDENT, token_it->token);
-		if (decl != NULL && decl->storage_type != ST_TYPEDEF)
+		bool is_variable = FALSE;
+		if (decl != NULL)
+			is_variable = decl->storage_type != ST_TYPEDEF;
+		if (is_variable)
 		{
 			store_pos_for_expr();
 			expr_p expr = new_expr('i', 0);
@@ -2469,12 +2556,6 @@ expr_p parse_primary_expr(void)
 	{
 		store_pos_for_expr();
 		expr_p expr = new_expr_int_value(token_it_int_value(token_it));
-		int nr_L = 0;
-		for (char *s = token_it->token; *s != '\0'; s++)
-			if (*s == 'L')
-				nr_L++;
-		if (nr_L > 1 && expr->int_val > 0xFFFFFFFF)
-			fprintf(stderr, "%s Warning: long long const not supported\n", token_it_pos());
 		next_token();
 		return expr;
 	}
@@ -2525,7 +2606,7 @@ expr_p parse_primary_expr(void)
 				FAIL_NULL
 			expr_p subj_expr = parse_unary_expr();
 			if (subj_expr == NULL)
-				FAIL_NULL;
+				FAIL_NULL
 			expr_p expr = new_expr('c', 1);
 			expr->children[0] = subj_expr;
 			expr->type = type;
@@ -2560,7 +2641,7 @@ expr_p parse_postfix_expr(void)
 	expr_p expr = parse_primary_expr();
 	if (expr == NULL)
 		FAIL_NULL
-	for (;;)
+	while (TRUE)
 	{
 		expr_p subj_expr = expr;
 		if (accept_term('['))
@@ -2587,7 +2668,10 @@ expr_p parse_postfix_expr(void)
 					expr_p child = parse_assignment_expr();
 					if (child == NULL)
 						FAIL_NULL
-					children[nr_children++] = child;
+					{
+						children[nr_children] = child;
+						nr_children++;
+					}
 				} while (accept_term(','));
 			}
 			if (!accept_term(')'))
@@ -2619,7 +2703,10 @@ expr_p parse_postfix_expr(void)
 			expr = new_expr(TK_ARROW, 1);
 			expr->str_val = copystr(token_it->token);
 			expr->children[0] = subj_expr;
-			if (subj_expr->type != NULL && subj_expr->type->kind == TYPE_KIND_POINTER)
+			bool is_pointer = FALSE;
+			if (subj_expr->type != NULL)
+				is_pointer = subj_expr->type->kind == TYPE_KIND_POINTER;
+			if (is_pointer)
 			{
 				decl_p mem_decl = type_decl(subj_expr->type->members[0], token_it->token);
 				if (mem_decl != NULL)
@@ -2728,7 +2815,7 @@ expr_p parse_unary_expr(void)
 			FAIL_NULL
 		if (expr->kind == '0')
 		{
-			expr_p neg_num = new_expr_int_value(-expr->int_val);
+			expr_p neg_num = new_expr_int_value(0 - expr->int_val);
 			neg_num->type = base_signed_type(expr->type);
 			return neg_num; 
 		}
@@ -2829,21 +2916,20 @@ type_p parse_sizeof_type(void)
 		if (token_it->kind == 'i')
 		{
 			decl_p decl = find_decl(DK_STRUCT, token_it->token);
-			if (decl != NULL && decl->type != NULL)
-			{
+			if (decl != NULL)
 				type = decl->type;
+			if (type != NULL)
 				next_token();
-			}
 		}
 	}
 	else if (token_it->kind == 'i')
 	{
 		decl_p decl = find_decl(DK_IDENT, token_it->token);
-		if (decl != NULL && decl->type != NULL && decl->storage_type == ST_TYPEDEF)
-		{
-			type = decl->type;
+		if (decl != NULL)
+			if (decl->storage_type == ST_TYPEDEF)
+				type = decl->type;
+		if (type != NULL)
 			next_token();
-		}
 	}
 	if (type == NULL)
 		return NULL;
@@ -2861,20 +2947,34 @@ type_p parse_sizeof_type(void)
 
 void expr_dioper_set_type(expr_p expr)
 {
-	type_p type_lhs = expr->children[0]->type;
-	type_p type_rhs = expr->children[1]->type;
+	type_p type_lhs = type_of_child(expr, 0);
+	type_p type_rhs = type_of_child(expr, 1);
 	if (type_is_integer(type_lhs) && type_is_integer(type_rhs))
 	{
-		int size = type_lhs->size > type_rhs->size ? type_lhs->size : type_rhs->size;
-		bool signed_int = (((int)type_lhs->base_type | (int)type_rhs->base_type) & 2) == 2;
+		int size = type_lhs->size;
+		if (type_rhs->size > size)
+			size = type_rhs->size;
+		bool signed_int = (((int)(type_lhs->base_type) | (int)(type_rhs->base_type)) & 2) == 2;
 		if (size == 8)
-			expr->type = signed_int ? base_type_S64 : base_type_U64;
+		{
+			if (signed_int) expr->type = base_type_S64;
+			else expr->type = base_type_U64;
+		}
 		else if (size == 4)
-			expr->type = signed_int ? base_type_S32 : base_type_U32;
+		{
+			if (signed_int) expr->type = base_type_S32;
+			else expr->type = base_type_U32;
+		}
 		else if (size == 2)
-			expr->type = signed_int ? base_type_S16 : base_type_U16;
+		{
+			if (signed_int) expr->type = base_type_S16;
+			else expr->type = base_type_U16;
+		}
 		else
-			expr->type = signed_int ? base_type_S8 : base_type_U8;
+		{
+			if (signed_int) expr->type = base_type_S8;
+			else expr->type = base_type_U8;
+		}
 	}
 	else if (type_is_pointer(type_lhs) && type_is_integer(type_rhs))
 		expr->type = type_lhs;
@@ -2885,8 +2985,10 @@ void expr_dioper_set_type(expr_p expr)
 	if (expr->type == NULL)
 	{
 		printf("%s: Error dioper expression: Has no type.", expr_pos(expr));
-		if (!type_is_integer(type_lhs)) printf(" LHS not an integer %d", type_lhs == NULL ? -1 : type_lhs->kind);
-		if (!type_is_integer(type_rhs)) printf(" RHS not an integer %d", type_rhs == NULL ? -1 : type_rhs->kind);
+		if (type_lhs == NULL) printf(" LHS not an integer");
+		else if (!type_is_integer(type_lhs)) printf(" LHS not an integer %d", type_lhs->kind);
+		if (type_rhs == NULL) printf(" RHS not an integer");
+		else if (!type_is_integer(type_rhs)) printf(" RHS not an integer %d", type_rhs->kind);
 		printf("\n");
 	}
 }
@@ -2898,11 +3000,12 @@ void expr_dioper_set_type(expr_p expr)
 expr_p parse_expr1(void)
 {
 	expr_p expr = parse_unary_expr();
-	for (;;)
+	while (TRUE)
 	{
 		int kind = token_it->kind;
-		if (accept_term('*') || accept_term('/') || accept_term('%'))
+		if (kind == '*' || kind == '/' || kind == '%')
 		{
+			next_token();
 			expr_p lhs = expr;
 			expr_p rhs = parse_unary_expr();
 			if (rhs == NULL)
@@ -2916,7 +3019,7 @@ expr_p parse_expr1(void)
 			break;
 	}
 	
-	if (expr != NULL && expr->type == NULL) printf("parse_expr1 has no type\n");
+	if (expr != NULL) if (expr->type == NULL) printf("parse_expr1 has no type\n");
 	return expr;
 }
 
@@ -2927,11 +3030,12 @@ expr_p parse_expr1(void)
 expr_p parse_expr2(void)
 {
 	expr_p expr = parse_expr1();
-	for (;;)
+	while (TRUE)
 	{
 		int kind = token_it->kind;
-		if (accept_term('+') || accept_term('-'))
+		if (kind == '+' || kind == '-')
 		{
+			next_token();
 			expr_p lhs = expr;
 			expr_p rhs = parse_expr1();
 			if (rhs == NULL)
@@ -2955,11 +3059,12 @@ expr_p parse_expr2(void)
 expr_p parse_expr3(void)
 {
 	expr_p expr = parse_expr2();
-	for (;;)
+	while (TRUE)
 	{
 		int kind = token_it->kind;
-		if (accept_term(TK_SHL) || accept_term(TK_SHR))
+		if (kind == TK_SHL || kind == TK_SHR)
 		{
+			next_token();
 			expr_p lhs = expr;
 			expr_p rhs = parse_expr2();
 			if (rhs == NULL)
@@ -2967,7 +3072,7 @@ expr_p parse_expr3(void)
 			expr = new_expr(kind, 2);
 			expr->children[0] = lhs;
 			expr->children[1] = rhs;
-			expr->type = expr->children[0]->type;
+			expr->type = type_of_child(expr, 0);
 		}
 		else
 			break;
@@ -2983,13 +3088,14 @@ expr_p parse_expr3(void)
 expr_p parse_expr4(void)
 {
 	expr_p expr = parse_expr3();
-	for (;;)
+	while (TRUE)
 	{
 		int kind = token_it->kind;
-		if (   accept_term(TK_EQ) || accept_term(TK_NE)
-			|| accept_term(TK_LE) || accept_term(TK_GE)
-			|| accept_term('<')   || accept_term('>'))
+		if (   kind == TK_EQ || kind == TK_NE
+			|| kind == TK_LE || kind == TK_GE
+			|| kind == '<'   || kind == '>')
 		{
+			next_token();
 			expr_p lhs = expr;
 			expr_p rhs = parse_expr3();
 			if (rhs == NULL)
@@ -3161,7 +3267,7 @@ expr_p parse_assignment_expr(void)
 	expr_p expr = parse_conditional_expr();
 	if (expr == NULL)
 		FAIL_NULL
-	for (;;)
+	while (TRUE)
 	{
 		if (token_it->kind == '=' || (token_it->kind >= TK_ASS && token_it->kind < TK_ASS + 127))
 		{
@@ -3203,12 +3309,15 @@ expr_p parse_expr(void)
 			expr_p child = parse_assignment_expr();
 			if (child == NULL)
 				FAIL_NULL
-			children[nr_children++] = child;
+			{
+				children[nr_children] = child;
+				nr_children++;
+			}
 		} while (accept_term(','));
 		expr = new_expr(',', nr_children);
 		for (int i = 0; i < nr_children; i++)
 			expr->children[i] = children[i];
-		expr->type = expr->children[nr_children-1]->type;
+		expr->type = type_of_child(expr, nr_children-1);
 	}
 	return expr;
 }
@@ -3216,15 +3325,15 @@ expr_p parse_expr(void)
 bool parse_statements(expr_p continue_expr);
 expr_p parse_initializer(void);
 
-typedef struct struct_or_union_constructor_s struct_or_union_constructor_t;
 struct struct_or_union_constructor_s
 {
 	bool is_struct;
 	int pos;
 	int size;
 };
+typedef struct struct_or_union_constructor_s struct_or_union_constructor_t;
 
-struct_or_union_constructor_t *cur_struct_or_union = NULL;
+struct_or_union_constructor_t *cur_struct_or_union;
 
 int save_decl_depth = 0;
 bool inside_function = FALSE;
@@ -3251,10 +3360,11 @@ bool parse_array_indexes(type_p type, type_p *arr_type)
 			FAIL_FALSE
 		type = result_type;
 	}
-	(*arr_type) = new_type(TYPE_KIND_ARRAY, nr_elems * type->size, 1);
-	(*arr_type)->members[0] = type;
-	(*arr_type)->nr_elems = nr_elems;
-	(*arr_type)->size = nr_elems * type->size;
+	type_p array = new_type(TYPE_KIND_ARRAY, nr_elems * type->size, 1);
+	*arr_type = array;
+	array->members[0] = type;
+	array->nr_elems = nr_elems;
+	array->size = nr_elems * type->size;
 	return TRUE;
 }
 
@@ -3283,7 +3393,7 @@ bool parse_array_indexes(type_p type, type_p *arr_type)
 bool parse_declaration(bool is_param)
 {
 	storage_type_e storage_type = ST_NONE;
-	for (;;)
+	while (TRUE)
 	{
 		if (accept_term(TK_TYPEDEF))
 		{
@@ -3370,7 +3480,7 @@ bool parse_declaration(bool is_param)
 		}
 		if (decl != NULL)
 		{
-			for (;;)
+			while (TRUE)
 			{
 				type_p subj_type = type;
 				if (accept_term('('))
@@ -3387,17 +3497,17 @@ bool parse_declaration(bool is_param)
 							break;
 						}
 						if (!parse_declaration(TRUE))
-							FAIL_FALSE;
+							FAIL_FALSE
 					} while (accept_term(','));
 					if (!accept_term(')'))
-						FAIL_FALSE;
+						FAIL_FALSE
 					inside_argument_list = FALSE;
 					type = new_type(TYPE_KIND_FUNCTION, 4, 1);
 					type->members[0] = subj_type;
 					int nr_parameters = 0;
 					for (decl_p decl1 = cur_ident_decls; decl1 != save_ident_decls; decl1 = decl1->prev)
 						nr_parameters++;
-					decl_p parameters[20];
+					decl_p *parameters = (decl_p*)malloc(20 * sizeof(decl_p));
 					int i = nr_parameters;
 					if (var_params)
 					{
@@ -3405,7 +3515,10 @@ bool parse_declaration(bool is_param)
 						parameters[i] = NULL;
 					}
 					for (decl_p decl1 = cur_ident_decls; decl1 != save_ident_decls; decl1 = decl1->prev)
-						parameters[--i] = decl1;
+						{
+							i--;
+							parameters[i] = decl1;
+						}
 					type_set_decls(type, nr_parameters, parameters);
 					decl->type = type;
 					if (accept_term('{'))
@@ -3489,8 +3602,9 @@ bool parse_declaration(bool is_param)
 					int pos = 0;
 					for (int i = 0; i < type->nr_decls; i++)
 					{
-						type->decls[i]->pos = pos;
-						pos += type->decls[i]->type->size;
+						decl_p member = type->decls[i];
+						member->pos = pos;
+						pos += member->type->size;
 					}
 					if (pos < type->size)
 					{
@@ -3505,21 +3619,26 @@ bool parse_declaration(bool is_param)
 			if (accept_term('='))
 			{
 				decl->value = parse_initializer();
-				if (!as_pointer && decl->type->kind == TYPE_KIND_POINTER && decl->value != NULL && decl->value->kind == 'l')
+				bool is_list = FALSE;
+				if (decl->value != NULL)
+					is_list = decl->value->kind == 'l';
+				if (!as_pointer && decl->type->kind == TYPE_KIND_POINTER && is_list)
 				{
 					// Fix type:
 					int nr_elems = decl->value->nr_children;
 					decl->type->kind = TYPE_KIND_ARRAY;
-					decl->type->size = nr_elems * decl->type->members[0]->size;
+					decl->type->size = nr_elems * member_size(decl->type);
 					decl->type->nr_elems = nr_elems;
 				}
 			}
 			if (!is_param && cur_struct_or_union == NULL && decl->storage_type != ST_TYPEDEF && type->kind != TYPE_KIND_FUNCTION)
 				gen_variable_decl(decl);
 		}
-	} while (!is_param && accept_term(','));
+		if (is_param)
+			return TRUE;
+	} while (accept_term(','));
 
-	return is_param || accept_term(';');
+	return accept_term(';');
 }
 
 /*
@@ -3660,7 +3779,9 @@ type_p parse_type_specifier(storage_type_e *ref_storage_type)
 
 type_p parse_struct_or_union_specifier(decl_kind_e decl_kind)
 {
-	type_kind_e type_kind = decl_kind == DK_STRUCT ? TYPE_KIND_STRUCT : TYPE_KIND_UNION;
+	type_kind_e type_kind = TYPE_KIND_UNION;
+	if (decl_kind == DK_STRUCT)
+		type_kind = TYPE_KIND_STRUCT;
 	type_p type = NULL;
 	if (token_it->kind == 'i')
 	{
@@ -3695,10 +3816,13 @@ type_p parse_struct_or_union_specifier(decl_kind_e decl_kind)
 		}
 		else
 			type->size = this_struct_or_union.size;
-		decl_p decls[200];
+		decl_p *decls = (decl_p*)malloc(200 * sizeof(decl_p));
 		int i = nr_decls;
 		for (decl_p decl1 = cur_ident_decls; decl1 != save_ident_decls; decl1 = decl1->prev)
-			decls[--i] = decl1;
+			{
+				i--;
+				decls[i] = decl1;
+			}
 		{
 			gen_start_struct_or_union();
 			for (int i = 0; i < nr_decls; i++)
@@ -3733,7 +3857,7 @@ type_p parse_enum_specifier(void)
 	int next_enum_val = 0;
 	if (accept_term('{'))
 	{
-		for (;;)
+		while (TRUE)
 		{
 			if (token_it->kind != 'i')
 				FAIL_NULL
@@ -3776,9 +3900,12 @@ expr_p parse_initializer(void)
 	{
 		expr_p exprs[2000];
 		int nr_exprs = 0;
-		for (;;)
+		while (TRUE)
 		{
-			exprs[nr_exprs++] = parse_initializer();
+			{
+				exprs[nr_exprs] = parse_initializer();
+				nr_exprs++;
+			}
 			if (!accept_term(','))
 				break;
 			if (token_it->kind == '}')
@@ -3821,7 +3948,7 @@ bool label_statement = FALSE;
 
 bool parse_statement(bool in_block, expr_p continue_expr)
 {
-	for (;;)
+	while (TRUE)
 	{
 		if (token_it->kind == 'i')
 		{
@@ -3988,7 +4115,7 @@ bool parse_statement(bool in_block, expr_p continue_expr)
 			int case_labels[100];
 			int nr_case_labels = 0;
 			bool default_case = FALSE;
-			for (;;)
+			while (TRUE)
 			{
 				if (accept_term(TK_CASE))
 				{
@@ -3998,7 +4125,10 @@ bool parse_statement(bool in_block, expr_p continue_expr)
 					if (!accept_term(':'))
 						FAIL_FALSE
 					if (nr_case_labels < 100)
-						case_labels[nr_case_labels++] = expr_eval(expr);
+						{
+							case_labels[nr_case_labels] = expr_eval(expr);
+							nr_case_labels++;
+						}
 					else
 						printf("Error: more than 50 case label\n");
 				}
@@ -4055,7 +4185,8 @@ bool parse_statement(bool in_block, expr_p continue_expr)
 			}
 
 			bool has_break = FALSE;
-			for (bool go = TRUE; go;)
+			bool go = TRUE;
+			while (go)
 			{
 				if (token_it->kind == TK_BREAK || token_it->kind == TK_RETURN || token_it->kind == TK_GOTO)
 					has_break = TRUE;
@@ -4073,7 +4204,7 @@ bool parse_statement(bool in_block, expr_p continue_expr)
 			fall_through = !has_break;
 			if (fall_through)
 			{
-				fall_through_case_nr++;
+				fall_through_case_nr += 1;
 				gen_indent();
 				fprintf(fcode, "goto _fall_through_case_%d\n", fall_through_case_nr);
 			}
@@ -4085,7 +4216,7 @@ bool parse_statement(bool in_block, expr_p continue_expr)
 		if (has_default)
 		{
 			fprintf(fcode, "; goto _default_case_%d\n", default_case_nr);
-			default_case_nr++;
+			default_case_nr += 1;
 		}
 		else
 			fprintf(fcode, "; break\n");
@@ -4122,7 +4253,7 @@ bool parse_statement(bool in_block, expr_p continue_expr)
 		if (!in_block)
 			gen_stats_open();
 		if (!parse_statements(continue_expr))
-			FAIL_FALSE;
+			FAIL_FALSE
 		if (!accept_term('}'))
 			FAIL_FALSE
 		if (!in_block)
@@ -4143,9 +4274,12 @@ bool parse_statement(bool in_block, expr_p continue_expr)
 bool parse_statements(expr_p continue_expr)
 {
 	decl_p save_ident_decls = cur_ident_decls;
-	do
+	while (token_it->kind != '}')
 	{
-	} while (token_it->kind != '}' && (parse_declaration(FALSE) || parse_statement(FALSE, continue_expr)));
+		if (!parse_declaration(FALSE))
+			if (!parse_statement(FALSE, continue_expr))
+				break;
+	}
 	cur_ident_decls = save_ident_decls;
 	return TRUE;
 }
@@ -4174,8 +4308,16 @@ void add_predefined_types(void)
 	add_base_type("uint16_t", base_type_U16);
 	add_base_type("uint8_t", base_type_U8);
 	add_base_type("int8_t", base_type_S8);
-	add_base_type("size_t", long_long_size == TARGET_64BITS ? base_type_U64 : base_type_U32);
-	add_base_type("ssize_t", long_long_size == TARGET_64BITS ? base_type_S64 : base_type_S32);
+	if (long_long_size == TARGET_64BITS)
+	{
+		add_base_type("size_t", base_type_U64);
+		add_base_type("ssize_t", base_type_S64);
+	}
+	else
+	{
+		add_base_type("size_t", base_type_U32);
+		add_base_type("ssize_t", base_type_S32);
+	}
 	add_base_type("jmp_buf", base_type_jmp_buf);
 }
 
@@ -4193,12 +4335,12 @@ bool parse_file(const char *input_filename, bool only_preprocess)
 		printf("ERROR: Could not open file %s or it was empty\n", input_filename);
 		return FALSE;
 	}
-	line_splice_iterator_p splice_it = new_line_splice_iterator(&input_it->base);
-	comment_strip_iterator_p comment_it = new_comment_strip_iterator(&splice_it->base);
-	include_iterator_p include_it = new_include_iterator(&comment_it->base);
-	tokenizer_p tokenizer_it = new_tokenizer(&include_it->base);
-	conditional_iterator_p conditional_it = new_conditional_iterator(include_it, &tokenizer_it->base);
-	expand_iterator_p expand_it = new_expand_iterator(&conditional_it->base);
+	line_splice_iterator_p splice_it = new_line_splice_iterator((char_iterator_p)input_it);
+	comment_strip_iterator_p comment_it = new_comment_strip_iterator((char_iterator_p)splice_it);
+	include_iterator_p include_it = new_include_iterator((char_iterator_p)comment_it);
+	tokenizer_p tokenizer_it = new_tokenizer((char_iterator_p)include_it);
+	conditional_iterator_p conditional_it = new_conditional_iterator(include_it, (token_iterator_p)tokenizer_it);
+	expand_iterator_p expand_it = new_expand_iterator((token_iterator_p)conditional_it);
 	
 	token_it = (token_iterator_p)expand_it;
 
@@ -4214,7 +4356,10 @@ bool parse_file(const char *input_filename, bool only_preprocess)
 	{
 	}
 
-	if (token_it != 0 && token_it->kind != 0)
+	bool at_end = TRUE;
+	if (token_it != 0)
+		at_end = token_it->kind == 0;
+	if (!at_end)
 	{
 		printf("Parsed %s till %s:%d.%d: kind:%d token:'%s'\n", input_filename, token_it->filename, token_it->line, token_it->column, token_it->kind, token_it->token);
 		return FALSE;
@@ -4240,7 +4385,7 @@ int struct_union_nr = 0;
 
 void gen_start_struct_or_union(void)
 {
-	struct_union_nr++;
+	struct_union_nr += 1;
 }
 
 void gen_enum_decl(decl_p decl)
@@ -4280,10 +4425,10 @@ void gen_function_start(decl_p decl)
 	if (is_main)
 		fprintf(fcode, "void __init_globals__ ;\n");
 	type_p type = decl->type;
-	if (type->members[0]->size > long_long_size)
-		printf("Warning: return type %s has size %d\n", decl->name, type->members[0]->size);
+	if (member_size(type) > long_long_size)
+		printf("Warning: return type %s has size %d\n", decl->name, member_size(type));
 	fprintf(fcode, "void %s\n{\n", decl->name);
-	indent++;
+	indent += 1;
 	for (int i = type->nr_decls - 1; i >= 0; i--)
 	{
 		decl_p mem_decl = type->decls[i];
@@ -4318,7 +4463,7 @@ void gen_function_start(decl_p decl)
 void gen_function_end(void)
 {
 	inside_function = FALSE;
-	indent--;
+	indent -= 1;
 	fprintf(fcode, "\t");
 	if (add_tracing)
 		fprintf(fcode, "\"Exit\\n\" stdout ? fputs () ; \n");
@@ -4329,25 +4474,25 @@ void gen_stats_open(void)
 {
 	gen_indent();
 	fprintf(fcode, "{\n");
-	indent++;
+	indent += 1;
 }
 
 void gen_stats_close(void)
 {
-	indent--;
+	indent -= 1;
 	gen_indent();
 	fprintf(fcode, "}\n");
 }
 
 bool is_lvalue(expr_p expr)
 {
-	return     (   expr->kind == 'i'
-				|| expr->kind == TK_ARROW
-				|| expr->kind == '.'
-				|| expr->kind == '['
-				|| expr->kind == OPER_STAR)
-			&& expr->type->kind != TYPE_KIND_ARRAY
-			&& expr->type->kind != TYPE_KIND_FUNCTION;
+	if (   expr->kind != 'i'
+		&& expr->kind != TK_ARROW
+		&& expr->kind != '.'
+		&& expr->kind != '['
+		&& expr->kind != OPER_STAR)
+		return FALSE;
+	return expr->type->kind != TYPE_KIND_ARRAY && expr->type->kind != TYPE_KIND_FUNCTION;
 }
 
 bool has_error = FALSE;
@@ -4375,9 +4520,19 @@ void expr_print_warning(expr_p expr, const char *mesg)
 	}
 }
 
+// Note: M2-Planet sign extends the constant 0xFFFFFFFF
+size_t low_32_bits(int value)
+{
+	size_t mask = 0xFFFF;
+	mask = mask * 0x10000 + 0xFFFF;
+	return value & mask;
+}
+
 void gen_canonical_cast(type_p type)
 {
-	if (type == NULL || type->kind != TYPE_KIND_BASE)
+	if (type == NULL)
+		return;
+	if (type->kind != TYPE_KIND_BASE)
 		return;
 	switch (type->base_type)
 	{
@@ -4403,22 +4558,29 @@ void gen_expr(expr_p expr, bool as_value)
 {
 	if (expr == NULL)
 		return; // TODO: Warning
-	const char *expr_size_ind = expr->type == NULL ? ""
-							  : expr->type->size == 1 ? "1"
-							  : expr->type->size == 2 ? "2"
-							  : expr->type->size == 4 && long_long_size == TARGET_64BITS ? "4"
-							  : "";
-	const char *signed_ind = expr->type == NULL ? "" 
-						   : expr->type == base_type_S8 ? " char" 
-						   : expr->type == base_type_S32 ? " long" 
-						   : "";
-	bool multiple = expr->type != NULL && expr->type->size > long_long_size;
+	expr_p child0 = NULL;
+	expr_p child1 = NULL;
+	if (expr->nr_children > 0) child0 = expr->children[0];
+	if (expr->nr_children > 1) child1 = expr->children[1];
+	const char *expr_size_ind = "";
+	const char *signed_ind = "";
+	if (expr->type != NULL)
+	{
+		if (expr->type->size == 1) expr_size_ind = "1";
+		else if (expr->type->size == 2) expr_size_ind = "2";
+		else if (expr->type->size == 4 && long_long_size == TARGET_64BITS) expr_size_ind = "4";
+		if (expr->type == base_type_S8) signed_ind = " char";
+		else if (expr->type == base_type_S32) signed_ind = " long";
+	}
+	bool multiple = FALSE;
+	if (expr->type != NULL)
+		multiple = expr->type->size > long_long_size;
 	switch (expr->kind) {
 		case 'i':
 			fprintf(fcode, "%s ", expr->str_val);
 			break;
 		case '0':
-			fprintf(fcode, "%u%s ", expr->int_val & 0xFFFFFFFF, signed_ind);
+			fprintf(fcode, "%u%s ", low_32_bits(expr->int_val), signed_ind);
 			break;
 		case '"':
 			fprintf(fcode, "\"");
@@ -4446,7 +4608,7 @@ void gen_expr(expr_p expr, bool as_value)
 			gen_expr(expr->children[0], expr->type->kind == TYPE_KIND_BASE);
 			if (expr->type->kind == TYPE_KIND_BASE)
 			{
-				type_p child_type = expr->children[0]->type;
+				type_p child_type = child0->type;
 				if (child_type->kind != TYPE_KIND_BASE && child_type->kind != TYPE_KIND_ENUM)
 					expr_print_warning(expr, "Cast non base type to base type");
 				if (child_type->kind != TYPE_KIND_BASE || child_type->base_type != expr->type->base_type)
@@ -4455,7 +4617,7 @@ void gen_expr(expr_p expr, bool as_value)
 					{
 						if (child_type != NULL && child_type->kind == TYPE_KIND_BASE)
 						{
-							char buffer[100];
+							char *buffer = malloc(100);
 							sprintf(buffer, "Cast base type %d to %d", child_type->base_type, expr->type->base_type);
 							expr_print_warning(expr, buffer);
 						}
@@ -4465,10 +4627,10 @@ void gen_expr(expr_p expr, bool as_value)
 			}
 			else if (is_lvalue(expr->children[0]))
 				fprintf(fcode, "?%s%s ", expr_size_ind, signed_ind);
-			else if (   expr->type == expr->children[0]->type
-					 || (   expr->type->kind == TYPE_KIND_POINTER
-						 && (expr->children[0]->type->kind == TYPE_KIND_POINTER || expr->children[0]->type->kind == TYPE_KIND_ARRAY)))
-				; // can be ignored
+			else if (expr->type == child0->type)
+				{} // can be ignored
+			else if (expr->type->kind == TYPE_KIND_POINTER && type_is_pointer(child0->type))
+				{} // can be ignored
 			else
 				expr_print_warning(expr, "Cast is ignored"); 
 			break;
@@ -4488,7 +4650,7 @@ void gen_expr(expr_p expr, bool as_value)
 				gen_canonical_cast(expr->type);
 			break;
 		case TK_SHR:
-			if (expr->children[1]->kind == '0' && expr->children[1]->int_val >= long_long_size * 8)
+			if (child1->kind == '0' && child1->int_val >= long_long_size * 8)
 			{
 				fprintf(fcode, "0 ");
 				break;
@@ -4509,16 +4671,16 @@ void gen_expr(expr_p expr, bool as_value)
 			{
 				case '+':
 					if (expr_is_pointer_size_gt_1(expr->children[0]))
-						fprintf(fcode, "%d * ", expr->children[0]->type->members[0]->size);
+						fprintf(fcode, "%d * ", member_size(child0->type));
 					else if (expr_is_pointer_size_gt_1(expr->children[1]))
-						fprintf(fcode, ">< %d * ", expr->children[1]->type->members[0]->size);
+						fprintf(fcode, ">< %d * ", member_size(child1->type));
 					fprintf(fcode, "+ ");
 					break;
 				case '-':
-					if (type_is_pointer(expr->children[0]->type))
+					if (type_is_pointer(child0->type))
 					{
-						int base_size = expr->children[0]->type->members[0]->size;
-						if (type_is_pointer(expr->children[1]->type))
+						int base_size = member_size(child0->type);
+						if (type_is_pointer(child1->type))
 						{
 							fprintf(fcode, "-p ");
 							if (base_size > 1)
@@ -4575,8 +4737,8 @@ void gen_expr(expr_p expr, bool as_value)
 				case TK_GE: fprintf(fcode, ">="); break;
 				default: fprintf(fcode, "%c", expr->kind); break;
 			}
-			if (   type_is_signed_integer(expr->children[0]->type)
-				|| type_is_signed_integer(expr->children[1]->type))
+			if (   type_is_signed_integer(child0->type)
+				|| type_is_signed_integer(child1->type))
 				fprintf(fcode, "s");
 			fprintf(fcode, " ");
 			if (expr->kind == '/' || expr->kind == '%')
@@ -4597,9 +4759,9 @@ void gen_expr(expr_p expr, bool as_value)
 			gen_expr(expr->children[0], FALSE);
 			fprintf(fcode, "$ ?%s%s ", expr_size_ind, signed_ind);
 			gen_expr(expr->children[1], TRUE);
-			if (   (expr->kind == TK_ADD_ASS || expr->kind == TK_SUB_ASS)
-				&& expr_is_pointer_size_gt_1(expr->children[0]))
-				fprintf(fcode, "%d * ", expr->children[0]->type->members[0]->size);
+			if (expr->kind == TK_ADD_ASS || expr->kind == TK_SUB_ASS)
+				if (expr_is_pointer_size_gt_1(expr->children[0]))
+					fprintf(fcode, "%d * ", member_size(child0->type));
 			switch (expr->kind)
 			{
 				case TK_SHL_ASS: fprintf(fcode, "<<"); break;
@@ -4607,8 +4769,8 @@ void gen_expr(expr_p expr, bool as_value)
 				default: fprintf(fcode, "%c", expr->kind - TK_ASS); break;
 			}
 			if (   (expr->kind == TK_DIV_ASS || expr->kind == TK_MOD_ASS)
-			    && (   type_is_signed_integer(expr->children[0]->type)
-					|| type_is_signed_integer(expr->children[1]->type)))
+			    && (   type_is_signed_integer(child0->type)
+					|| type_is_signed_integer(child1->type)))
 				fprintf(fcode, "s");
 			fprintf(fcode, " ");
 			if (expr->kind == TK_ADD_ASS || expr->kind == TK_SUB_ASS || expr->kind == TK_MUL_ASS || expr->kind == TK_DIV_ASS || expr->kind == TK_MOD_ASS)
@@ -4637,17 +4799,24 @@ void gen_expr(expr_p expr, bool as_value)
 			fprintf(fcode, "+ ");
 			break;
 		case '(':
-			if (   expr->children[0]->kind == 'i' && strcmp(expr->children[0]->str_val, "va_start") == 0
-				&& expr->nr_children > 1 && expr->children[1]->kind == 'i')
+		{
+			bool is_va_start = FALSE;
+			if (child0->kind == 'i' && expr->nr_children > 1)
+				if (child1->kind == 'i')
+					is_va_start = strcmp(child0->str_val, "va_start") == 0;
+			if (is_va_start)
 			{
-				fprintf(fcode, "%s __var_args ? = ", expr->children[1]->str_val);
+				fprintf(fcode, "%s __var_args ? = ", child1->str_val);
 			}
 			else
 			{
-				type_p func_type = expr->children[0]->type;
+				type_p func_type = child0->type;
 				int nr_decls = func_type->nr_decls;
 				bool close_bracket = FALSE;
-				if (nr_decls > 0 && func_type->decls[nr_decls - 1] == NULL)
+				bool has_var_args = FALSE;
+				if (nr_decls > 0)
+					has_var_args = func_type->decls[nr_decls - 1] == NULL;
+				if (has_var_args)
 				{
 					for (int i = 1; i < nr_decls; i++)
 						gen_expr(expr->children[i], TRUE);
@@ -4675,13 +4844,14 @@ void gen_expr(expr_p expr, bool as_value)
 						gen_expr(expr->children[i], TRUE);
 				}
 				gen_expr(expr->children[0], FALSE);
-				if (expr->children[0]->type->kind == TYPE_KIND_POINTER)
+				if (child0->type->kind == TYPE_KIND_POINTER)
 					fprintf(fcode, "? ");
 				fprintf(fcode, "() ");
 				if (close_bracket)
 					fprintf(fcode, "} ");
 			}
 			break;
+		}
 		case OPER_POST_INC:
 		{
 			if (multiple)
@@ -4803,7 +4973,7 @@ void gen_initializer(expr_p expr, type_p type)
 				if (i + 1 < expr->nr_children)
 				{
 					gen_indent();
-					fprintf(fcode, "%u + ", type->members[0]->size);
+					fprintf(fcode, "%u + ", member_size(type));
 				}
 			}
 		}
@@ -4814,11 +4984,13 @@ void gen_initializer(expr_p expr, type_p type)
 			{
 				if (i + 1 < expr->nr_children)
 					fprintf(fcode, "$ ");
-				gen_initializer(expr->children[i], type->decls[i]->type);
+				decl_p elem_decl = type->decls[i];
+				gen_initializer(expr->children[i], elem_decl->type);
 				if (i + 1 < expr->nr_children)
 				{
 					gen_indent();
-					int pos_inc = type->decls[i + 1]->pos - pos;
+					decl_p next_decl = type->decls[i + 1];
+					int pos_inc = next_decl->pos - pos;
 					fprintf(fcode, "%u + ", pos_inc);
 					pos += pos_inc;
 				}
@@ -4847,11 +5019,12 @@ void gen_initializer(expr_p expr, type_p type)
 void gen_init_globals(void)
 {
 	fprintf(fcode, "void __init_globals__\n{\n");
-	indent++;
+	indent += 1;
 
 	// Reverse the list of declarations
 	decl_p next = NULL;
-	for (decl_p decl = cur_ident_decls; decl != NULL;)
+	decl_p decl = cur_ident_decls;
+	while (decl != NULL)
 	{
 		decl_p prev = decl->prev;
 		decl->prev = next;
@@ -4860,7 +5033,7 @@ void gen_init_globals(void)
 	}
 	cur_ident_decls = next;
 
-	for (decl_p decl = cur_ident_decls; decl != NULL; decl = decl->prev)
+	for (decl = cur_ident_decls; decl != NULL; decl = decl->prev)
 		if (decl->value != NULL)
 		{
 			gen_indent();
@@ -4868,7 +5041,7 @@ void gen_init_globals(void)
 			gen_initializer(decl->value, decl->type);
 		}
 	
-	indent--;
+	indent -= 1;
 	fprintf(fcode, "    0 return\n}\n");
 }
 
@@ -4885,7 +5058,7 @@ int main(int argc, char *argv[])
 
 	fcode = stdout;
 	bool only_preprocess = FALSE;
-	char *target_arch = NULL;
+	char *target_arch = "";
 
 	for (int i = 1; i < argc; i++)
 		if (strcmp(argv[i], "-E") == 0)
@@ -4907,24 +5080,30 @@ int main(int argc, char *argv[])
 		{
 			i++;
 			const char *s = argv[i];
-			char name[100];
+			char *name = malloc(100);
 			int j = 0;
 			for (; *s != '\0' && *s != '='; s++)
 				if (j < 99)
-					name[j++] = *s;
+					{
+						name[j] = *s;
+						j++;
+					}
 			name[j] = '\0';
 			env_p env = get_env(name, TRUE);
 			if (*s == '=')
 			{
 				s++;
-				char value[200];
+				char *value = malloc(200);
 				j = 0;
 				if (*s == '"')
 				{
 					s++;
 					for (; *s != '"' && *s != '\0'; s++)
 						if (j < 199)
-							value[j++] = *s;
+							{
+								value[j] = *s;
+								j++;
+							}
 					value[j] = '\0';
 					env->tokens = new_str_token(value);
 				}
@@ -4932,7 +5111,10 @@ int main(int argc, char *argv[])
 				{
 					for (; '0' <= *s && *s <= '9'; s++)
 						if (j < 199)
-							value[j++] = *s;
+							{
+								value[j] = *s;
+								j++;
+							}
 					value[j] = '\0';
 					env->tokens = new_int_token(value);
 				}
@@ -4940,7 +5122,8 @@ int main(int argc, char *argv[])
 		}
 		else if (i + 1 < argc && strcmp(argv[i],"-o") == 0)
 		{	
-			fcode = fopen(argv[++i], "w");
+			i++;
+			fcode = fopen(argv[i], "w");
 			if (fcode == 0)
 			{
 				fprintf(stderr, "ERROR: Cannot open file '%s' for writing\n", argv[i]);
@@ -4956,9 +5139,9 @@ int main(int argc, char *argv[])
 				if (long_long_size == TARGET_32BITS)
 					get_env("__TCC_CC_32__", TRUE);
 				// -a injects the target macro (sys_syscall.h keys on it).
-				if (target_arch != NULL && strcmp(target_arch, "aarch64") == 0)
+				if (strcmp(target_arch, "aarch64") == 0)
 					get_env("TCC_TARGET_ARM64", TRUE);
-				if (target_arch != NULL && strcmp(target_arch, "riscv64") == 0)
+				if (strcmp(target_arch, "riscv64") == 0)
 					get_env("TCC_TARGET_RISCV64", TRUE);
 				init = TRUE;
 			}

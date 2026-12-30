@@ -25,10 +25,22 @@ Contents:
   0.9.26 ships none).
 - `alloca-aarch64.S` — an AArch64 `alloca` trampoline (raw opcode words; the
   fork's tcc lowers `alloca(n)` to `bl alloca` and musl ships no such symbol).
-- **Committed binary seeds**: `tcc_cc.<arch>.sl64` (+ `.sha256` pins) and
-  `stack_c_intro_<arch>.M1`. These are the only prebuilt artifacts in the repo;
-  `check-tools.kaem` re-derives `tcc_cc.<arch>.sl64` in-chroot and gates it
-  against the committed sha256.
+- `stack_c_intro_<arch>.M1` — the assembly macros `stack_c` output starts with.
+- `tcc_cc.<arch>.sl64.sha256` — the checksum of `tcc_cc.c` translated by
+  `tcc_cc`. The result is the same whichever compiler built `tcc_cc`:
+  `check-tools.kaem` checks it for the M2-Planet build and for the installed
+  `tcc_cc`, and a clang build gives it too. A change to
+  `tcc_cc.c`, `stdlib.c` or `sys_syscall.h` needs new checksums.
+
+`tcc_cc.c` is limited to what M2-Planet 1.13.1 compiles correctly. Some C is
+accepted but miscompiled, notably:
+
+- `&&` and `||` always evaluate both sides: use nested `if`s when the right
+  side dereferences a pointer or has side effects.
+- `++` and `--` only work on plain local variables: use `+= 1` elsewhere.
+- Local arrays can't be passed to a function, and elements of a local or member
+  `char` array are read as a wider type: use `malloc`.
+- `f(x)->member`, `&p->member` and a `char* v[10]` member give wrong results.
 
 ## `kaem/`
 

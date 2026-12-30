@@ -18,7 +18,8 @@ on `start.<arch>.kaem`, a three-line file naming `ARCH`/`ARCH_DIR` that
 2. sets the defaults (`STORE`, `DISTFILES`, `BUILDDIR`, `COMMAND`, `SPEC`) and
    `include-optional`s `${ROOT}/shpack.conf` over them;
 3. installs the stage0 tools into per-package store prefixes, grows `stack_c`
-   and `tcc_cc` (`check-tools.kaem` verifies the latter reproduces its seed);
+   and `tcc_cc` from C source with M2-Planet (`check-tools.kaem` verifies that the latter
+   compiles itself to a pinned result);
 4. runs the chain, one child kaem per `<name-version>/kaem.run`;
 5. `exec`s `${STORE}/dash-boot-0.5.12/bin/sh shpack/bin/shpack ${COMMAND} ${SPEC}`
    with the configuration in the environment.
